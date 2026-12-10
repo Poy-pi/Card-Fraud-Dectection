@@ -48,20 +48,38 @@ QUERY_BATCH_SIZE = 256
 
 
 def load_data(training_path: Path, testing_path: Path):
-    """Load matching PC feature columns and binary class labels."""
+    """Load every feature column and binary class labels from both CSVs.
+
+    Feature names and count are inferred from the input files, so PCA can
+    produce a different number of components on a later preprocessing run.
+    """
     training = pd.read_csv(training_path)
     testing = pd.read_csv(testing_path)
     if "Class" not in training or "Class" not in testing:
         raise ValueError("Both CSV files must contain a 'Class' label column")
 
-    feature_columns = [column for column in training.columns if column.startswith("PC")]
+    feature_columns = [column for column in training.columns if column != "Class"]
     if not feature_columns:
-        raise ValueError("No PCA feature columns named 'PC*' were found")
-    if [column for column in testing.columns if column.startswith("PC")] != feature_columns:
-        raise ValueError("Training and testing PCA feature columns must match in order")
+        raise ValueError("Training data must contain at least one feature column besides 'Class'")
+    testing_feature_columns = [column for column in testing.columns if column != "Class"]
+    if set(testing_feature_columns) != set(feature_columns):
+        missing = sorted(set(feature_columns) - set(testing_feature_columns))
+        extra = sorted(set(testing_feature_columns) - set(feature_columns))
+        details = []
+        if missing:
+            details.append(f"missing from testing data: {', '.join(missing)}")
+        if extra:
+            details.append(f"extra in testing data: {', '.join(extra)}")
+        raise ValueError(
+            "Training and testing feature columns must describe the same dimensions ("
+            + "; ".join(details)
+            + ")"
+        )
 
     x_train = training[feature_columns].to_numpy(dtype=np.float64)
     y_train = training["Class"].to_numpy(dtype=np.int8)
+    # Align test columns to the training order; feature dimension is inferred
+    # from the files rather than fixed to a particular PCA component count.
     x_test = testing[feature_columns].to_numpy(dtype=np.float64)
     y_test = testing["Class"].to_numpy(dtype=np.int8)
     for name, values in (("training", x_train), ("testing", x_test)):
@@ -210,6 +228,7 @@ def evaluate(
                 "steps": steps,
                 "smallest_training_cluster": int(cluster_sizes.min()),
                 "largest_training_cluster": int(cluster_sizes.max()),
+                "feature_count": x_train.shape[1],
                 "training_rows_used": len(y_train),
                 "training_rows_available": original_training_rows,
                 "test_rows": len(y_test),
@@ -253,6 +272,7 @@ def main() -> None:
     print(f"Testing data:  {TESTING_PATH}")
     print(f"Metrics saved: {RESULTS_PATH}")
     print(f"Graphs saved:  {FIGURE_PATH}")
+    print(f"Feature dimensions: {results['feature_count'].iloc[0]}")
     print(f"K-means groups: {groups}; maximum iterations (steps): {steps}")
     print("Hamming compares exact coordinate equality; PCA coordinates are continuous,")
     print("so its distances may tie. Cosine distance ranks rows by cosine similarity.")

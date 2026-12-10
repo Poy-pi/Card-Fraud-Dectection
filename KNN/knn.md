@@ -15,9 +15,13 @@ These files are generated from `archive/creditcard.csv` by
 `src/preprocessing.py`. That preprocessing script orders the original
 transactions by `Time`, fits feature standardization and truncated SVD/PCA on
 the training portion only, and writes principal-component columns (`PC1`,
-`PC2`, etc.) plus the binary `Class` label. The KNN script uses those PC
-columns directly; it does not fit another scaler or PCA. `Class=1` means fraud
-and `Class=0` means legitimate.
+`PC2`, etc.) plus the binary `Class` label. The KNN script treats every
+column except `Class` as a feature, so it automatically uses the component
+count present in the current CSVs; it does not assume a fixed PCA dimension or
+fit another scaler or PCA. Training and testing files must have the same
+feature columns, though their column order can differ. Test columns are
+reordered to match training. `Class=1` means fraud and `Class=0` means
+legitimate.
 
 The script uses at most 25,000 training rows for computational efficiency. If
 the training file is larger, it selects a reproducible, approximately
@@ -27,8 +31,10 @@ or changing its class prevalence.
 
 ## What the script does
 
-1. Loads matching `PC*` columns and `Class` labels from the two CSV files and
-   checks that the features are finite and the labels are binary.
+1. Loads all non-`Class` feature columns and the labels from both CSV files,
+   aligns test features to training column order, and checks that the features
+   are finite and the labels are binary. It validates that train and test have
+   the same named feature dimensions.
 2. Selects the training subset described above.
 3. Fits K-means to the sampled training features. K-means does not use `Class`
    when forming clusters. It then assigns each test row to its nearest learned
@@ -89,7 +95,8 @@ visible alongside the rates.
 Running the script writes:
 
 - `KNN/results.csv` — one row per distance measure and neighbour count,
-  including configuration, cluster-size, timing, and evaluation columns.
+  including configuration, feature count, cluster-size, timing, and evaluation
+  columns.
 - `figures/knn.pdf` — a two-panel graph showing average precision and F1
   against neighbour count, with one curve for each measure.
 
