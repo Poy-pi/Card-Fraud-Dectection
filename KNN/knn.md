@@ -104,6 +104,27 @@ Run it from the project root with the project virtual environment:
 
 ```bash
 .venv/bin/python KNN/knn.py
+# or use the configurable Make target
+make knn
+```
+
+KNN can run one configuration through its scalar command-line options, or a
+multi-configuration sweep through repeated `--config-line` values and
+`--config-count`. The sweep evaluates each config's neighbour counts and
+distance measures, combines the result rows, and produces one graph with a
+curve per config and distance. `make knn` reads `KNN_CONFIG_COUNT` and the
+numbered `KNN_CONFIG_1`, `KNN_CONFIG_2`, etc. lines from root `config.mk`.
+Their keys are `name`, `neighbours`, `groups`, `steps`, `max_training_rows`,
+`random_seed`, and `query_batch_size`. Set the count to the number of entries
+you want to run; add a numbered line for each entry from 1 through that count.
+Output paths are controlled by `KNN_RESULTS_PATH` and `KNN_FIGURE_PATH`.
+
+Example:
+
+```make
+KNN_CONFIG_COUNT ?= 2
+KNN_CONFIG_1 ?= name=knn_default;neighbours=1,3,5;groups=8;steps=10;max_training_rows=25000;random_seed=42;query_batch_size=256
+KNN_CONFIG_2 ?= name=knn_small;neighbours=1,3,5;groups=6;steps=10;max_training_rows=10000;random_seed=42;query_batch_size=256
 ```
 
 The project `make setup` target installs the required Python packages,

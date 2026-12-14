@@ -13,6 +13,8 @@ Run from any directory with the project virtualenv:
 
 from __future__ import annotations
 
+import argparse
+import tempfile
 import time
 from pathlib import Path
 
@@ -246,34 +248,201 @@ def evaluate(
 
 
 def plot_results(results: pd.DataFrame, figure_path: Path = FIGURE_PATH) -> None:
-    """Save average precision and F1 curves for all distance measures."""
+    """Save average precision and F1 curves for distances and configurations."""
     figure_path = Path(figure_path)
     figure_path.parent.mkdir(parents=True, exist_ok=True)
     fig, axes = plt.subplots(1, 2, figsize=(12, 5), constrained_layout=True)
     for label, metric in (("Average precision", "average_precision"), ("F1", "f1")):
         axis = axes[0] if metric == "average_precision" else axes[1]
-        for distance_name, subset in results.groupby("distance", sort=False):
+        group_columns = ["distance"]
+        if "config_name" in results:
+            group_columns = ["config_name", "distance"]
+        for group_key, subset in results.groupby(group_columns, sort=False):
+            if isinstance(group_key, tuple):
+                config_name, distance_name = group_key
+                line_label = f"{config_name}: {distance_name}"
+            else:
+                distance_name = group_key
+                line_label = distance_name
             subset = subset.sort_values("neighbours")
-            axis.plot(subset["neighbours"], subset[metric], marker="o", label=distance_name)
+            axis.plot(subset["neighbours"], subset[metric], marker="o", label=line_label)
         axis.set_title(label)
         axis.set_xlabel("Number of neighbours")
         axis.set_ylabel(label)
         axis.set_xticks(sorted(results["neighbours"].unique()))
         axis.grid(True, alpha=0.3)
         axis.legend()
-    fig.suptitle(f"Cluster-restricted KNN (groups={groups}, steps={steps})")
+    if "config_name" in results:
+        fig.suptitle(f"Cluster-restricted KNN ({results['config_name'].nunique()} configurations)")
+    else:
+        fig.suptitle(f"Cluster-restricted KNN (groups={groups}, steps={steps})")
     fig.savefig(figure_path, format="pdf")
     plt.close(fig)
 
 
+def parse_config_line(line: str) -> dict[str, object]:
+    """Parse a KNN config line of semicolon-separated key=value pairs."""
+    values: dict[str, str] = {}
+    for item in line.split(";"):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" not in item:
+            raise ValueError(f"invalid KNN config item {item!r}; expected key=value")
+        key, value = (part.strip() for part in item.split("=", 1))
+        if not key or not value or key in values:
+            raise ValueError(f"invalid or duplicate KNN config item {item!r}")
+        values[key] = value
+    required = {
+        "name",
+        "neighbours",
+        "groups",
+        "steps",
+        "max_training_rows",
+        "random_seed",
+        "query_batch_size",
+    }
+    missing = required - values.keys()
+    extra = values.keys() - required
+    if missing or extra:
+        details = []
+        if missing:
+            details.append(f"missing {', '.join(sorted(missing))}")
+        if extra:
+            details.append(f"unsupported {', '.join(sorted(extra))}")
+        raise ValueError("KNN config " + "; ".join(details))
+    if not values["name"] or any(char in values["name"] for char in "/\\"):
+        raise ValueError("KNN config name must be a simple label")
+    try:
+        return {
+            "name": values["name"],
+            "neighbours": tuple(int(value) for value in values["neighbours"].split(",")),
+            "groups": int(values["groups"]),
+            "steps": int(values["steps"]),
+            "max_training_rows": int(values["max_training_rows"]),
+            "random_seed": None if values["random_seed"].lower() in {"none", "null", "unseeded"} else int(values["random_seed"]),
+            "query_batch_size": int(values["query_batch_size"]),
+        }
+    except ValueError as exc:
+        raise ValueError("KNN config values must be integers (except the name)") from exc
+
+
+def _apply_knn_config(config: dict[str, object]) -> None:
+    global neighbours, groups, steps, MAX_TRAINING_ROWS, RANDOM_SEED, QUERY_BATCH_SIZE
+    neighbours = tuple(config["neighbours"])
+    groups = int(config["groups"])
+    steps = int(config["steps"])
+    MAX_TRAINING_ROWS = int(config["max_training_rows"])
+    RANDOM_SEED = config["random_seed"]
+    QUERY_BATCH_SIZE = int(config["query_batch_size"])
+    if any(count < 1 for count in neighbours):
+        raise ValueError("all KNN config neighbour counts must be at least 1")
+    if groups < 1 or steps < 1 or MAX_TRAINING_ROWS < 1 or QUERY_BATCH_SIZE < 1:
+        raise ValueError("KNN config counts and batch sizes must be positive")
+
+
 def main() -> None:
-    results = evaluate()
+    global neighbours, groups, steps, MAX_TRAINING_ROWS, RANDOM_SEED, QUERY_BATCH_SIZE
+    global RESULTS_PATH, FIGURE_PATH
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--neighbours",
+        type=int,
+        nargs="+",
+        default=list(neighbours),
+        help="neighbour counts to evaluate (default: 1 3 5 11 21)",
+    )
+    parser.add_argument("--groups", type=int, default=groups, help="number of K-means clusters")
+    parser.add_argument("--steps", type=int, default=steps, help="maximum K-means iterations")
+    parser.add_argument(
+        "--max-training-rows",
+        type=int,
+        default=MAX_TRAINING_ROWS,
+        help="maximum training rows used by KNN",
+    )
+    parser.add_argument("--random-seed", type=int, default=RANDOM_SEED, help="random seed")
+    parser.add_argument(
+        "--query-batch-size",
+        type=int,
+        default=QUERY_BATCH_SIZE,
+        help="test rows processed per distance batch",
+    )
+    parser.add_argument("--config-count", type=int, default=1, help="number of KNN config lines to run")
+    parser.add_argument("--results-path", type=Path, default=RESULTS_PATH, help="metrics CSV output path")
+    parser.add_argument("--figure-path", type=Path, default=FIGURE_PATH, help="KNN graph output path")
+    parser.add_argument(
+        "--config-line",
+        action="append",
+        default=[],
+        help="named KNN config as semicolon-separated key=value pairs; may be repeated",
+    )
+    args = parser.parse_args()
+    if any(count < 1 for count in args.neighbours):
+        parser.error("all neighbour counts must be at least 1")
+    if args.groups < 1 or args.steps < 1:
+        parser.error("--groups and --steps must be positive integers")
+    if args.max_training_rows < 1 or args.query_batch_size < 1:
+        parser.error("--max-training-rows and --query-batch-size must be positive integers")
+    if args.config_count < 1:
+        parser.error("--config-count must be at least 1")
+    RESULTS_PATH = args.results_path
+    FIGURE_PATH = args.figure_path
+
+    try:
+        if args.config_line:
+            config_lines = [line for line in args.config_line if line.strip()]
+            if args.config_count > len(config_lines):
+                parser.error(
+                    f"--config-count is {args.config_count}, but only {len(config_lines)} nonempty config line(s) were supplied"
+                )
+            configs = [parse_config_line(line) for line in config_lines[: args.config_count]]
+            config_names = [str(config["name"]) for config in configs]
+            if len(set(config_names)) != len(config_names):
+                parser.error("KNN config names must be unique")
+            result_sets = []
+            with tempfile.TemporaryDirectory(prefix="knn_config_runs_") as temp_dir:
+                temp_path = Path(temp_dir)
+                for config in configs:
+                    _apply_knn_config(config)
+                    config_results = evaluate(
+                        results_path=temp_path / f"{config['name']}.csv",
+                        figure_path=temp_path / f"{config['name']}.pdf",
+                    )
+                    for key in (
+                        "groups",
+                        "steps",
+                        "max_training_rows",
+                        "random_seed",
+                        "query_batch_size",
+                    ):
+                        config_results[key] = config[key]
+                    config_results["config_name"] = config["name"]
+                    result_sets.append(config_results)
+            results = pd.concat(result_sets, ignore_index=True)
+            RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+            results.to_csv(RESULTS_PATH, index=False)
+            plot_results(results, FIGURE_PATH)
+        else:
+            if args.config_count != 1:
+                parser.error("--config-count greater than 1 requires repeated --config-line arguments")
+            neighbours = tuple(args.neighbours)
+            groups = args.groups
+            steps = args.steps
+            MAX_TRAINING_ROWS = args.max_training_rows
+            RANDOM_SEED = args.random_seed
+            QUERY_BATCH_SIZE = args.query_batch_size
+            results = evaluate()
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     print(f"Training data: {TRAINING_PATH}")
     print(f"Testing data:  {TESTING_PATH}")
     print(f"Metrics saved: {RESULTS_PATH}")
     print(f"Graphs saved:  {FIGURE_PATH}")
     print(f"Feature dimensions: {results['feature_count'].iloc[0]}")
-    print(f"K-means groups: {groups}; maximum iterations (steps): {steps}")
+    if "config_name" in results:
+        print(f"Configurations tested: {results['config_name'].nunique()}")
+    else:
+        print(f"K-means groups: {groups}; maximum iterations (steps): {steps}")
     print("Hamming compares exact coordinate equality; PCA coordinates are continuous,")
     print("so its distances may tie. Cosine distance ranks rows by cosine similarity.")
     print("Scores are the fraction of fraud labels among the selected neighbours;")
