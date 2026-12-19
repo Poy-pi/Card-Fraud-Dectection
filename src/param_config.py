@@ -29,6 +29,11 @@ def resolve_project_path(value: str | Path) -> Path:
 def _convert_value(action: argparse.Action, raw: str, key: str):
     if raw == "" and action.default is None:
         return None
+    if isinstance(action, argparse.BooleanOptionalAction):
+        lowered = raw.strip().lower()
+        if lowered not in {"true", "false", "yes", "no", "1", "0", "on", "off"}:
+            raise ValueError(f"{key} must be a boolean (true/false)")
+        return lowered in {"true", "yes", "1", "on"}
     if isinstance(action, argparse._StoreTrueAction):
         lowered = raw.strip().lower()
         if lowered not in {"true", "false", "yes", "no", "1", "0", "on", "off"}:

@@ -66,7 +66,7 @@ def main()->None:
             ids=rng.integers(0,len(fit_frame),size=args.n)
             fit_frame.iloc[ids].to_csv(args.current,index=False)
             candidate_dir=selection_dir/f"tree_{tree_id+1:03d}"
-            command=[sys.executable,str(tree_script),"--input",str(args.current),"--test",str(args.test),"--skip-test",
+            command=[sys.executable,str(tree_script),"--input",str(args.current),"--test",str(args.test),"--skip-test","--no-select-depth",
                 "--target",args.target,"--depth",str(args.d),"--max-features","sqrt",
                 "--output-dir",str(candidate_dir),"--seed",str(args.seed+tree_id)]
             subprocess.run(command,cwd=ROOT,check=True,capture_output=True,text=True)

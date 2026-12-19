@@ -18,7 +18,7 @@ flowchart TD
 
 ## Inputs and outputs
 
-Input is the root `param.config` file and a section name supplied by the importing script. `read_config_section` returns strings for the interactive wrapper; `resolve_project_path` resolves relative paths from the repository root; `apply_config_defaults` sets validated typed parser defaults. The module has no command-line interface and writes no files.
+Input is the root `param.config` file and a section name supplied by the importing script. `read_config_section` returns strings for the interactive wrapper; `resolve_project_path` resolves relative paths from the repository root; `apply_config_defaults` sets validated typed parser defaults, including true/false values for `argparse.BooleanOptionalAction` flags such as `--select-depth`/`--no-select-depth`. The module has no command-line interface and writes no files.
 
 ## How to run and modify parameters
 

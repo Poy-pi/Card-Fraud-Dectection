@@ -15,7 +15,7 @@ flowchart TD
 
 ## Inputs and outputs
 
-Accepts the same CLI as `Decision_tree.py`: input/test CSVs, target, task, depth, criterion, leaf size, feature subset, class weighting, seed, and output directory. It produces exactly the canonical program's pickle, JSON structure, and report. It performs no independent fitting.
+Accepts the same CLI as `Decision_tree.py`: input/test CSVs, target, task, depth and selection toggles (`--select-depth`/`--no-select-depth`), criterion, leaf size, feature subset, class weighting, seed, and output directory. It produces exactly the canonical program's pickle, JSON structure, and report. It performs no independent fitting.
 
 ## How to run and modify parameters
 

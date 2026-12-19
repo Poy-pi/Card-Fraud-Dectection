@@ -20,17 +20,20 @@ flowchart TD
     J --> K[chronological train/validation/test split]
     K --> L[fit scaler and PCA on training rows only]
     L --> M[compare sampled neighbors before scaling and after projection]
-    M --> N[transform and write all three splits plus report]
+    L --> O[score KNN on raw, standardized and projected features using shared groups]
+    O --> P[select thresholds on validation F1; compare validation/test metrics]
+    M --> N[write transformed splits, comparison report and score CSV]
+    P --> N
 ```
 
 ## Inputs and outputs
 
-KNN reads configured prepared training/testing CSVs and writes comparison JSON plus aligned test-score CSV. Stump uses the five synthetic labeled observations from instruction §7.4 and writes a JSON comparison. PCA reads the configured raw transaction source, compares a sampled query's neighbors in original, standardized and projected coordinates, and writes transformed training, validation, and testing CSVs plus a JSON preprocessing report. Direct-run outputs default to `figures/comparisons/`; wrapper outputs are under `figures/scenarios/`. PCA requires finite numeric features and a `Time` and `Class` column.
+KNN reads configured prepared training/testing CSVs and writes comparison JSON plus aligned test-score CSV. Stump uses the five synthetic labeled observations from instruction §7.4 and writes a JSON comparison. PCA reads the configured raw transaction source, compares KNN validation/test metrics on unscaled raw, standardized raw, and PCA-projected features using the same chronological split and sampled reference groups, and compares a query's neighbor identities in all three spaces. It writes transformed training, validation, and testing CSVs, `knn_preprocessing_scores.csv`, and a JSON preprocessing/performance report. Direct-run outputs default to `figures/comparisons/`; wrapper outputs are under `figures/scenarios/`. PCA requires finite numeric features and a `Time` and `Class` column.
 
 ## How to run and change parameters
 
 **Run:** Choose one of the three new choices in `.venv/bin/python run_project.py`, or run `.venv/bin/python src/implementation_comparisons.py --mode knn|stump|pca` with exactly one mode.
 
-**Arguments:** Common options include `--input`, `--test`, `--raw-source`, `--target`, `--output-dir`, and `--seed`. KNN accepts `-k`, `-g/--group-size`, `-r/--rounds`, `--mode-distance`, `--p`, `--weights`, `--scale`, and `--validation-fraction`. PCA accepts `--components`, `--train-fraction`, `--pca-validation-fraction`, and `--scale`.
+**Arguments:** Common options include `--input`, `--test`, `--raw-source`, `--target`, `--output-dir`, and `--seed`. KNN accepts `-k`, `-g/--group-size`, `-r/--rounds`, `--mode-distance`, `--p`, `--weights`, `--scale`, and `--validation-fraction`. PCA accepts `--components`, `--train-fraction`, `--pca-validation-fraction`, `--scale`, and the same KNN distance, K, group-size, rounds, and weight options for its matched performance comparison.
 
 **Modify:** Change comparison defaults in `[implementation_comparisons]` in root `param.config`; the wrapper passes these to each selected workflow. Direct CLI arguments override them. Scaling and PCA are fitted from the chronological training partition only.

@@ -29,7 +29,7 @@ Use `make <target>` from the repository root. Every target uses the `.venv` Pyth
 | `implementation-comparisons` | Compares KNN and stump implementations and runs PCA comparisons at 10, 20, and 29 components. |
 | `required` | Runs PCA, the KNN ablation, Decision Tree, NumPy stump, Random Forest, and implementation comparisons. |
 | `all` | Runs `required` and the SVD walkthrough. |
-| `report` | Runs `required`, then builds root `report.pdf` from `report.docx` and available results. The DOCX is read only. |
+| `report` | Runs `required`, then builds root `report.pdf` from `report/report.docx` and available results. The DOCX is read only. |
 | `graphs` | Runs `required` and boosted-tree, then generates graph PDFs and matching CSVs under `figures/`. |
 | `clean` | Removes generated model, comparison, graph, and report outputs. |
 
@@ -43,6 +43,6 @@ make graphs
 
 ## Configuration and data
 
-Script defaults and output paths are documented in [`param.config`](param.config); command-line options override defaults. The `[run_project]` section controls wrapper paths and scenario K values, `[implementation_comparisons]` controls paired comparisons and their output root, and `[make]` controls the Makefile PCA component grid and stump fixture path. Project data and preprocessing details are in [`dataset.md`](dataset.md). Generated model, comparison, scenario, and graph artifacts go under `figures/`.
+Script defaults and output paths are documented in [`param.config`](param.config); command-line options override defaults. The `[run_project]` section controls wrapper paths and scenario K values, `[implementation_comparisons]` controls paired comparisons and their output root, and `[make]` controls the Makefile PCA component grid and stump fixture path. Project data and preprocessing details are in [`dataset.md`](dataset.md). Generated model, comparison, scenario, and graph artifacts go under `figures/`. See [`report/DELIVERABLES.md`](report/DELIVERABLES.md) for the Part 10 deliverable index.
 
 For options specific to a script, run it with `--help`. The wrapper and experiment scenarios are described in [`run_project.md`](run_project.md).

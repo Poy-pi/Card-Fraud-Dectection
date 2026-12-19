@@ -273,6 +273,7 @@ def append_comparison_results(writer: PdfDocument) -> None:
         else:
             rows = data.get("split_rows", {})
             geometry = data.get("neighbor_geometry_example", {})
+            knn_comparison = data.get("knn_performance_comparison", {})
             summary = ", ".join(
                 f"{name}: {values.get('rows')} rows, {values.get('fraud_rows')} frauds"
                 for name, values in rows.items())
@@ -283,6 +284,17 @@ def append_comparison_results(writer: PdfDocument) -> None:
                 f"For the recorded validation query, scaling changed the sampled KNN neighbor order: "
                 f"{geometry.get('scaling_changed_neighbor_order')}; PCA projection changed it: "
                 f"{geometry.get('projection_changed_neighbor_order')}.")
+            for representation, result in knn_comparison.get("representations", {}).items():
+                validation = result.get("validation_metrics", {})
+                test = result.get("test_metrics", {})
+                writer.paragraph(
+                    f"KNN on {representation.replace('_', ' ')} features: validation AP="
+                    f"{validation.get('average_precision')}; validation-selected threshold="
+                    f"{result.get('threshold_selection', {}).get('threshold')}; test AP="
+                    f"{test.get('average_precision')}; test ROC-AUC={test.get('roc_auc')}; "
+                    f"test F1={test.get('f1')}; TP/FP/TN/FN="
+                    f"{test.get('TP')}/{test.get('FP')}/{test.get('TN')}/{test.get('FN')}; "
+                    f"scoring time={result.get('scoring_seconds')} s.")
 
     writer.heading("KNN Without and With Additional PCA", 2)
     ablation_reports = []
@@ -338,7 +350,7 @@ def render_docx_to_pdf(source: Path, destination: Path, renderer: str, flatpak_a
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-docx", type=Path, default=ROOT / "report.docx",
+    parser.add_argument("--source-docx", type=Path, default=ROOT / "report" / "report.docx",
                         help="Word report whose text and tables are included")
     parser.add_argument("--output", dest="output_pdf", type=Path, default=ROOT / "report.pdf",
                         help="combined PDF destination")

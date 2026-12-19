@@ -9,12 +9,13 @@ from __future__ import annotations
 import argparse
 import csv
 from fractions import Fraction
+import json
 import math
 from pathlib import Path
 import shlex
 import subprocess
 import sys
-from typing import Sequence
+from typing import Callable, Sequence
 from src.param_config import read_config_section, resolve_project_path
 
 ROOT = Path(__file__).resolve().parent
@@ -56,7 +57,7 @@ SCRIPTS: list[tuple[str, str, tuple[str, ...]]] = [
 
 
 def build_report() -> int:
-    """Build the combined PDF from report.docx and available model JSONs."""
+    """Build the combined PDF from report/report.docx and available model JSONs."""
     return launch("src/build_report.py")
 
 
@@ -166,6 +167,8 @@ def evaluate_toy_fraud(points: list[tuple[float, float, int]], title: str) -> No
         key=lambda item: (item[0], item[1]),
     )
     print(f"\n{title}: query {query}; ties use distance then original row order.")
+    squared_distances = [(x1 - query[0]) ** 2 + (x2 - query[1]) ** 2 for x1, x2, _ in points]
+    print("Squared Euclidean distances by row:", squared_distances)
     print("Distances by row:", [round(math.dist(query, point[:2]), 6) for point in points])
     for k in (1, 3, 5):
         neighbors = ranked[:k]
@@ -191,6 +194,7 @@ def evaluate_toy_fraud(points: list[tuple[float, float, int]], title: str) -> No
                        if math.isclose(gain, best_gain, rel_tol=0.0, abs_tol=1e-12)]
         rendered = ", ".join(f"{name} <= {threshold:g}" for name, threshold in best_splits)
         print(f"Best feasible listed split(s): {rendered}; gain={best_gain:.4f}.")
+    print("This five-point pattern is an illustration, not evidence of a general fraud rule.")
 
 
 def synthetic_fraud_scenario() -> None:
@@ -201,7 +205,7 @@ def synthetic_fraud_scenario() -> None:
 
 
 def forest_small_example() -> None:
-    """Illustrate a small bootstrap draw, omission probability, and score averaging."""
+    """Illustrate a bootstrap draw and averaging scores from toy trees."""
     import numpy as np
 
     row_count = 5
@@ -211,39 +215,132 @@ def forest_small_example() -> None:
     omission_probability = (1 - 1 / row_count) ** row_count
     tree_scores = np.array([[0.10, 0.80], [0.30, 0.60], [0.20, 0.90]])
     print(f"Bootstrap draw from rows 0..{row_count - 1}: {sample.tolist()}")
-    print(f"Omitted rows in this draw: {omitted}; theoretical omission probability per row: {omission_probability:.4f}")
-    print(f"Three illustrative trees' fraud scores: {tree_scores.tolist()}")
-    print(f"Averaged forest scores: {tree_scores.mean(axis=0).tolist()}")
+    print(f"Rows omitted in this particular draw: {omitted}; repeated row IDs indicate sampling with replacement.")
+    print(f"For any one row, omission probability = (1 - 1/{row_count})^{row_count} = {omission_probability:.5f} ({omission_probability:.2%}).")
+    print("Toy score matrix: 3 illustrative trees (rows) x 2 hypothetical transactions (columns); these are not database rows.")
+    print(f"Fraud scores by tree: {tree_scores.tolist()}")
+    print("Mean across the three trees for each transaction:")
+    print(f"  transaction 1: (0.1 + 0.3 + 0.2) / 3 = {tree_scores[:, 0].mean():.3f}")
+    print(f"  transaction 2: (0.8 + 0.6 + 0.9) / 3 = {tree_scores[:, 1].mean():.3f}")
+    print("These toy tree scores are only an averaging illustration; the full forest is trained below.")
 
 
-def math_scenario_menu() -> None:
+def run_knn_implementation_comparison() -> int:
+    """Run the matched score comparison using configured settings."""
+    return launch("src/implementation_comparisons.py", ["--mode", "knn", "--input", str(COMPARE_INPUT),
+        "--test", str(COMPARE_TEST), "-k", str(COMPARE_K), "--group-size", str(COMPARE_GROUP_SIZE),
+        "--rounds", str(COMPARE_ROUNDS), "--mode-distance", COMPARE_DISTANCE,
+        "--p", COMPARE_DISTANCE_P, "--weights", COMPARE_WEIGHTS, "--scale", COMPARE_SCALE,
+        "--validation-fraction", COMPARE_VALIDATION_FRACTION, "--seed", COMPARE_SEED,
+        "--output-dir", str(SCENARIO_DIR / "knn_implementation_comparison")])
+
+
+def run_stump_implementation_comparison() -> int:
+    """Enumerate toy stump candidates and compare with the greedy library split."""
+    return launch("src/implementation_comparisons.py", ["--mode", "stump", "--seed", COMPARE_SEED,
+        "--output-dir", str(SCENARIO_DIR / "stump_implementation_comparison")])
+
+
+def run_train_only_pca_comparison() -> int:
+    """Fit PCA on configured raw transaction data and compare neighbor geometry."""
+    return launch("src/implementation_comparisons.py", ["--mode", "pca", "--raw-source", str(COMPARE_RAW),
+        "--components", PCA_COMPONENTS, "--train-fraction", PCA_TRAIN_FRACTION,
+        "--pca-validation-fraction", PCA_VALIDATION_FRACTION, "--scale", COMPARE_SCALE,
+        "--seed", COMPARE_SEED, "--output-dir", str(SCENARIO_DIR / "train_only_pca")])
+
+
+def knn_required_walkthrough() -> None:
+    print("Part 1: matched NumPy/library distances, neighbor selection, voting, tie policy, and score differences.")
+    if run_knn_implementation_comparison() != 0:
+        return
+    print("Part 2: compare validation/test KNN results on unscaled, standardized, and PCA-projected features, plus a query's neighbor identities.")
+    run_train_only_pca_comparison()
+
+
+def random_forest_required_walkthrough() -> None:
+    """Show bootstrap mechanics, run the library forest, and compare member/ensemble scores."""
+    forest_small_example()
+    print("Full run: each tree is fitted to a bootstrap sample (training rows drawn with replacement). At each split, the tree considers a randomized sqrt-sized subset of features, which makes the trees less alike.")
+    print("Stopping/tree-count selection: validation average precision (AP) compares the candidate tree prefixes; validation F1 chooses the final classification threshold.")
+    status = launch("Decision_tree/Random_forest/Random_forest.py")
+    if status != 0:
+        return
+    report_dir = resolve_project_path(read_config_section("random_forest")["forest_dir"])
+    report_path = report_dir / "random_forest_report.json"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read forest score comparison from {report_path}: {exc}")
+        return
+    members = report.get("individual_tree_test_metrics", [])
+    ensemble = report.get("ensemble_test_metrics", {})
+    if not members or not ensemble:
+        print(f"The report does not contain both member and ensemble metrics: {report_path}")
+        return
+    parameters = report.get("parameters", {})
+    candidates = report.get("validation_selection", {}).get("candidate_average_precision", {})
+    if candidates:
+        print("Validation AP by tree-count prefix:")
+        for count, ap in candidates.items():
+            print(f"  first {count} trees: AP={ap:.6g}")
+        print(f"Selected {parameters.get('selected_trees', 'unknown')} trees from the tested prefixes.")
+    print("Test-set ranking comparison (individual trees versus averaged ensemble):")
+    for metric in ("average_precision", "roc_auc"):
+        values = [row[metric] for row in members if row.get(metric) is not None]
+        average = sum(values) / len(values) if values else float("nan")
+        ordered = sorted(values)
+        median = (ordered[len(ordered) // 2] if len(ordered) % 2 else
+                  (ordered[len(ordered) // 2 - 1] + ordered[len(ordered) // 2]) / 2) if ordered else float("nan")
+        best = max(values) if values else float("nan")
+        print(f"  {metric}: individual trees mean={average:.6g}, median={median:.6g}, best={best:.6g} "
+              f"(n={len(values)}); ensemble={ensemble.get(metric)}.")
+    print(f"At the validation-selected threshold {ensemble.get('threshold')}, ensemble test F1={ensemble.get('f1')}.")
+    print("Per-tree and ensemble metrics are recorded in", report_path)
+
+
+def required_walkthroughs_menu() -> None:
     actions = [
-        ("Fixed exact system/eigenproblem and fitted-sample PCA (instruction §7.3)",
-         lambda: (exact_system_and_eigenproblem(), fitted_pca_scenario())),
-        ("Five-point fraud KNN/stump and perturbation (instruction §7.4)", synthetic_fraud_scenario),
-        ("Small bootstrap and score averaging illustration (instruction §6.2)", forest_small_example),
-        ("Compare NumPy and library KNN scores", lambda: launch(
-            "src/implementation_comparisons.py", ["--mode", "knn", "--input", str(COMPARE_INPUT),
-                "--test", str(COMPARE_TEST), "-k", str(COMPARE_K), "--group-size", str(COMPARE_GROUP_SIZE),
-                "--rounds", str(COMPARE_ROUNDS), "--mode-distance", COMPARE_DISTANCE,
-                "--p", COMPARE_DISTANCE_P, "--weights", COMPARE_WEIGHTS, "--scale", COMPARE_SCALE,
-                "--validation-fraction", COMPARE_VALIDATION_FRACTION, "--seed", COMPARE_SEED,
-                "--output-dir", str(SCENARIO_DIR / "knn_implementation_comparison")])),
-        ("Compare NumPy stump with library depth-one tree", lambda: launch(
-            "src/implementation_comparisons.py", ["--mode", "stump", "--seed", COMPARE_SEED,
-                "--output-dir", str(SCENARIO_DIR / "stump_implementation_comparison")])),
-        ("Fit PCA on raw transactions using training rows only", lambda: launch(
-            "src/implementation_comparisons.py", ["--mode", "pca", "--raw-source", str(COMPARE_RAW),
-                "--components", PCA_COMPONENTS, "--train-fraction", PCA_TRAIN_FRACTION,
-                "--pca-validation-fraction", PCA_VALIDATION_FRACTION, "--scale", COMPARE_SCALE,
-                "--seed", COMPARE_SEED, "--output-dir", str(SCENARIO_DIR / "train_only_pca")])),
+        ("PCA: manual calculations, NumPy/scikit-learn comparison, orthogonality and reconstruction", fitted_pca_scenario),
+        ("KNN: matched implementations and results before/after scaling and PCA", knn_required_walkthrough),
+        ("Decision Tree: enumerate stump candidates and compare with library tree", run_stump_implementation_comparison),
+        ("Random Forest: bootstrap example, full library training, member/ensemble comparison", random_forest_required_walkthrough),
     ]
+    action_menu("§6.2 Required mathematical walkthroughs", actions)
+
+
+def three_regime_toy_classification() -> None:
+    points = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (3, 3, 1), (4, 3, 1)]
+    evaluate_toy_fraud(points, "§7.3 regime 3: shared labeled toy data")
+    print("The distances determine a ranking; the labels produce empirical KNN votes. "
+          "The next comparison shows exact local stump candidates versus greedy library construction.")
+    run_stump_implementation_comparison()
+
+
+def three_regime_experiment_menu() -> None:
+    actions = [
+        ("Regime 1: exact linear system/eigenproblem versus floating-point results", exact_system_and_eigenproblem),
+        ("Regime 2: two PCA training samples, subspace/variance comparison and shared held-out reconstruction", fitted_pca_scenario),
+        ("Regime 3: same toy labels for exact KNN ranking/votes and stump enumeration/greedy tree", three_regime_toy_classification),
+    ]
+    action_menu("§7.3 Required experiment: three mathematical regimes", actions)
+
+
+def action_menu(title: str, actions: Sequence[tuple[str, Callable[[], None]]]) -> None:
     while True:
-        selected = menu("Mathematical and implementation comparison scenarios", [item[0] for item in actions])
+        selected = menu(title, [item[0] for item in actions])
         if selected is None:
             return
         if selected >= 0:
             actions[selected][1]()
+
+
+def math_scenario_menu() -> None:
+    actions = [
+        ("§6.2 Required mathematical walkthroughs", required_walkthroughs_menu),
+        ("§7.3 Required experiment: three mathematical regimes", three_regime_experiment_menu),
+        ("§7.4 Five-point fraud KNN/stump exercise and perturbation", synthetic_fraud_scenario),
+    ]
+    action_menu("Required walkthroughs and experiments", actions)
 
 
 def make_raw_split() -> tuple[Path, Path]:
@@ -377,7 +474,7 @@ def experiment_menu() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", action="store_true",
-                        help="build report.pdf from report.docx and available model results, then exit")
+                        help="build report.pdf from report/report.docx and available model results, then exit")
     parser.add_argument("--scenario", choices=tuple(f"E{i}" for i in range(7)),
                         help="run one configured E0-E6 experiment scenario and exit")
     args = parser.parse_args()
@@ -394,7 +491,7 @@ def main() -> None:
             "Run a required mathematical scenario",
             "Run one experiment scenario (E0-E6)",
             "Generate graphs from existing score files",
-            "Build report.pdf from report.docx and available script results",
+            "Build report.pdf from report/report.docx and available script results",
         ])
         if selected is None:
             return

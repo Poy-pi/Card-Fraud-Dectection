@@ -87,8 +87,8 @@ def main()->None:
                         help="regression is used by the gradient-boosted tree runner")
     parser.add_argument("--depth","--max-depth",dest="depth",type=int,default=3,
                         help="maximum depth; recommended initial value is 3")
-    parser.add_argument("--select-depth",action="store_true",
-                        help="select a depth from validation AP, then refit on all input training rows")
+    parser.add_argument("--select-depth",action=argparse.BooleanOptionalAction,default=False,
+                        help="select a depth from validation AP, then refit on all input training rows; --no-select-depth disables it")
     parser.add_argument("--depth-candidates",default="1,2,3,4,5,8")
     parser.add_argument("--validation-fraction",type=float,default=.15)
     parser.add_argument("--criterion",choices=("gini","entropy","log_loss"),default="gini")

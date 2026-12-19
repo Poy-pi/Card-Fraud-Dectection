@@ -2,39 +2,45 @@
 
 ## Purpose
 
-Root-level interactive launcher for the standalone project programs, the course's mathematical examples, and the recommended E0–E6 experiment scenarios. It never starts every script automatically; the user selects one action from the menus.
+Root-level interactive launcher for standalone programs, required course walkthroughs, the E0–E6 experiment scenarios, graphs, and report creation. It launches selected actions; it does not start every model automatically.
 
 ## Flow
 
 ```mermaid
 flowchart TD
-    A[run_project.py from repository root] --> B{top-level menu}
-    B -->|standalone script| C[select script and optional CLI arguments]
-    C --> D[launch with current Python interpreter]
-    B -->|mathematical scenario| E[exact solve with substitution, PCA, synthetic fraud, forest example, or implementation comparison]
-    E -->|KNN comparison| E1[matched NumPy and library scores]
-    E -->|stump comparison| E2[enumerated stump and depth-one library tree]
-    E -->|dataset PCA| E3[chronological split; fit transform on train only]
-    B -->|experiment scenario| F{select E0 through E6}
-    F -->|E0| G[score always-legitimate baseline on test labels]
-    F -->|E1/E3/E4| H[derive raw train/test CSVs using source_row]
-    F -->|E2/E5/E6| I[use prepared PCA train/test CSVs]
-    H --> J[run selected KNN/tree/forest scripts]
-    I --> J
-    B -->|graphs| K[run graph_results.py on existing score artifacts]
-    B -->|build report| L[combine report.docx and result JSONs into report.pdf]
+    A[run_project.py] --> B{top-level menu}
+    B -->|standalone program| C[choose script and optional CLI arguments]
+    B -->|mathematical walkthrough| D{select requirement group}
+    D -->|§6.2| E{four required walkthroughs}
+    E --> E1[PCA manual and library comparison]
+    E --> E2[KNN matched implementations and neighbor geometry]
+    E --> E3[enumerated stump and greedy library tree]
+    E --> E4[bootstrap example and full Random Forest comparison]
+    D -->|§7.3| F{three mathematical regimes}
+    F --> F1[exact solution versus floating point]
+    F --> F2[PCA fitted to two samples]
+    F --> F3[same toy data for KNN and tree]
+    D -->|§7.4| G[five-point fraud example and perturbation]
+    B -->|E0-E6| H[configured raw/PCA model scenarios]
+    B -->|graphs| I[src/graph_results.py]
+    B -->|report| J[src/build_report.py]
+    H --> K[model and comparison artifacts under figures/]
+    I --> K
+    J --> L[root report.pdf]
 ```
 
 ## Inputs and outputs
 
-Default data paths and scenario output paths load from `[run_project]` and `[implementation_comparisons]` in root `param.config`. Raw experiment scenarios preserve the prepared split by matching its `source_row` IDs against the source file; generated raw train/test copies and scenario model artifacts are written under `figures/scenarios/`. E3 and E5 take tree settings, including validation depth selection, from `[decision_tree]`. The exact, synthetic fraud, bootstrap, and E0 examples print their calculations. The toy PCA walkthrough calls `src/PCA_numpy.py`. The implementation comparison scenarios call `src/implementation_comparisons.py`: KNN comparison writes paired score data and a report, stump comparison writes selected split comparisons, and dataset PCA writes chronological transformed splits, neighbor-order diagnostics, and a report under `figures/scenarios/`. Their KNN, stump seed, and PCA parameters load from `[implementation_comparisons]`. Report mode reads `report.docx`, model JSONs, and available comparison JSONs, then writes root `report.pdf`.
+Project paths and scenario defaults load from root `param.config`. `[run_project]` supplies source/prepared data paths, K grid, and scenario artifact root. `[implementation_comparisons]` supplies paired comparison and PCA settings. `[decision_tree]` supplies tree behavior for E3/E5. The comparison workflows call `src/implementation_comparisons.py`; model and report workflows call their separate module scripts. Raw scenarios preserve train/test membership by matching `source_row` IDs.
+
+The §6.2 KNN path writes paired implementation scores and a report, then transformed chronological PCA splits, a per-row KNN comparison CSV, and a report of validation/test metrics for unscaled raw, standardized raw, and PCA-projected features. It uses the same split and sampled reference groups for each representation and selects thresholds on validation data. The PCA report also records neighbor-order changes. The §6.2 stump path writes candidate and library comparison JSON. The Random Forest path writes its model artifacts/report under its configured forest directory; the report contains member-tree and ensemble scores. The §7.3 PCA path writes the two-sample calculations in `figures/pca_numpy_walkthrough.json`; the exact and toy KNN/tree regimes print their calculations, with the stump comparison JSON under `figures/scenarios/`. Scenario outputs go under `figures/`.
+
+Report mode reads `report/report.docx` and available model/comparison JSONs, then writes root `report.pdf`. The Word document is read only.
 
 ## How to run and modify parameters
 
-**Run:** `.venv/bin/python run_project.py` opens the menu; `python run_project.py --report` builds root `report.pdf` and exits; `python run_project.py --help` displays launcher help.
+**Run:** `.venv/bin/python run_project.py` opens the menu; `.venv/bin/python run_project.py --report` builds root `report.pdf`; `.venv/bin/python run_project.py --scenario E1` runs one configured experiment scenario; `--help` shows the wrapper options.
 
-**Arguments:** At the standalone-script menu, enter optional arguments for the selected script, such as `--k-grid 1,3,5,11,21` or `--help`. The comparison script supports `--mode knn|stump|pca` and mode-specific arguments described in `src/implementation_comparisons.md`; wrapper defaults are in `math_scenario_menu`. The report option reads `report.docx` and existing model result JSONs; the scenario menu runs the specified experiment settings and configured data paths.
+**Arguments:** `--report` and `--scenario E0…E6` are mutually exclusive operation selectors. At the standalone-script menu, additional script CLI options can be entered. Mathematical walkthrough inputs such as the specified toy points are fixed exercise data in the source; configurable paths and model settings load from `param.config`.
 
-**Modify:** Change project paths and the KNN grid in `[run_project]`, comparison parameters in `[implementation_comparisons]`, and tree options used by E3/E5 in `[decision_tree]` in `param.config`; change script mappings in `SCRIPTS`, scenario commands in `experiment_scenario`, and displayed labels in `experiment_menu`. Model defaults live in each script's config section; CLI arguments override them.
-
-**Scenario mapping:** The mathematical menu runs exact and toy walkthroughs plus the three direct comparison/preprocessing choices. E0 is the always-legitimate test baseline; E1 uses scaled raw features with both KNN implementations; E2 uses the prepared PCA features with both KNN implementations; E3/E4 run a tree/forest on raw features; E5 runs a tree and forest on prepared PCA features; E6 runs optional boosting on prepared PCA features. The raw-feature copies are derived from the existing split's source-row IDs, so train/test membership is preserved.
+**Modify:** Change data paths, scenario K values, and output root in `[run_project]`; comparison settings in `[implementation_comparisons]`; and model settings in their named sections. To add or rename menu actions, edit `SCRIPTS`, `math_scenario_menu`, and `experiment_menu` in `run_project.py`.

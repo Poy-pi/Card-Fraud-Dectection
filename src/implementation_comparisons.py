@@ -11,6 +11,7 @@ import argparse
 import json
 from pathlib import Path
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -22,8 +23,8 @@ from sklearn.tree import DecisionTreeClassifier
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from model_utils import (  # noqa: E402
-    knn_scores, load_labeled_csv, score_metrics, stump_candidates,
-    validation_indices,
+    knn_scores, load_labeled_csv, score_metrics, select_f1_threshold,
+    stump_candidates, threshold_metrics, validation_indices,
 )
 from param_config import apply_config_defaults  # noqa: E402
 
@@ -180,12 +181,73 @@ def fit_dataset_pca(args: argparse.Namespace) -> dict:
     maximum = min(len(train_ids), X.shape[1])
     if not 1 <= args.components <= maximum:
         raise ValueError(f"--components must be between 1 and {maximum}")
-    scaler = StandardScaler().fit(X[train_ids]) if args.scale == "standard" else None
-    train_X = scaler.transform(X[train_ids]) if scaler else X[train_ids]
-    val_X = scaler.transform(X[val_ids]) if scaler else X[val_ids]
-    test_X = scaler.transform(X[test_ids]) if scaler else X[test_ids]
-    pca = PCA(n_components=args.components, svd_solver="full").fit(train_X)
-    transformed = [pca.transform(part) for part in (train_X, val_X, test_X)]
+    raw_train_X, raw_val_X, raw_test_X = X[train_ids], X[val_ids], X[test_ids]
+    standard_scaler = StandardScaler().fit(raw_train_X)
+    scaled_train_X = standard_scaler.transform(raw_train_X)
+    scaled_val_X = standard_scaler.transform(raw_val_X)
+    scaled_test_X = standard_scaler.transform(raw_test_X)
+    pca_train_X = scaled_train_X if args.scale == "standard" else raw_train_X
+    pca_val_X = scaled_val_X if args.scale == "standard" else raw_val_X
+    pca_test_X = scaled_test_X if args.scale == "standard" else raw_test_X
+    pca = PCA(n_components=args.components, svd_solver="full").fit(pca_train_X)
+    transformed = [pca.transform(part) for part in (pca_train_X, pca_val_X, pca_test_X)]
+
+    group_size = min(args.group_size, len(train_ids))
+    if args.k > group_size:
+        raise ValueError(f"K ({args.k}) exceeds reference group size ({group_size})")
+    rng = np.random.default_rng(args.seed)
+    reference_groups = [rng.choice(len(train_ids), size=group_size, replace=False)
+                        for _ in range(args.rounds)]
+    distance_p = {"euclidean": 2.0, "manhattan": 1.0,
+                  "minkowski": args.p}[args.mode_distance]
+
+    def sampled_scores(train_features: np.ndarray, query_features: np.ndarray) -> np.ndarray:
+        """Score queries over shared sampled training groups with stable tie handling."""
+        total = np.zeros(len(query_features), dtype=float)
+        metric = "minkowski" if args.mode_distance == "minkowski" else args.mode_distance
+        metric_options = {"p": distance_p} if args.mode_distance == "minkowski" else {}
+        for group in reference_groups:
+            reference = train_features[group]
+            labels = y[train_ids[group]].astype(np.int8)
+            group_scores = np.empty(len(query_features), dtype=float)
+            reference_order = np.arange(len(group))
+            for start in range(0, len(query_features), 1024):
+                stop = min(start + 1024, len(query_features))
+                distances = pairwise_distances(query_features[start:stop], reference,
+                    metric=metric, **metric_options)
+                order = np.lexsort((np.broadcast_to(reference_order, distances.shape), distances), axis=1)[:, :args.k]
+                nearest_distances = np.take_along_axis(distances, order, axis=1)
+                nearest_labels = labels[order]
+                if args.weights == "uniform":
+                    scores = nearest_labels.mean(axis=1)
+                else:
+                    weights = 1.0 / (nearest_distances + np.finfo(float).eps)
+                    scores = (weights * nearest_labels).sum(axis=1) / weights.sum(axis=1)
+                group_scores[start:stop] = scores
+            total += group_scores
+        return total / len(reference_groups)
+
+    representations = {
+        "raw_unscaled": (raw_train_X, raw_val_X, raw_test_X),
+        "raw_standard_scaled": (scaled_train_X, scaled_val_X, scaled_test_X),
+        "pca_projected": (transformed[0], transformed[1], transformed[2]),
+    }
+    knn_results = {}
+    for name, (fit_features, validation_features, test_features) in representations.items():
+        scoring_started = time.perf_counter()
+        validation_scores = sampled_scores(fit_features, validation_features)
+        test_scores = sampled_scores(fit_features, test_features)
+        scoring_seconds = time.perf_counter() - scoring_started
+        threshold_selection = select_f1_threshold(y[val_ids].astype(int), validation_scores)
+        threshold = threshold_selection["threshold"]
+        validation_metrics = score_metrics(y[val_ids], validation_scores)
+        validation_metrics.update(threshold_metrics(y[val_ids], validation_scores, threshold))
+        test_metrics = score_metrics(y[test_ids], test_scores)
+        test_metrics.update(threshold_metrics(y[test_ids], test_scores, threshold))
+        knn_results[name] = {"validation_metrics": validation_metrics,
+            "threshold_selection": threshold_selection, "test_metrics": test_metrics,
+            "scoring_seconds": scoring_seconds,
+            "validation_scores": validation_scores, "test_scores": test_scores}
     reference_count = min(5000, len(train_ids))
     geometry_k = min(5, reference_count)
     reference_rows = train_ids[:reference_count]
@@ -196,7 +258,7 @@ def fit_dataset_pca(args: argparse.Namespace) -> dict:
         return [int(value) for value in reference_rows[order]]
 
     raw_neighbors = nearest_rows(X[reference_rows], X[val_ids[0]])
-    scaled_neighbors = nearest_rows(train_X[:reference_count], val_X[0])
+    scaled_neighbors = nearest_rows(scaled_train_X[:reference_count], scaled_val_X[0])
     projected_neighbors = nearest_rows(transformed[0][:reference_count], transformed[1][0])
     output = args.output_dir
     output.mkdir(parents=True, exist_ok=True)
@@ -210,6 +272,25 @@ def fit_dataset_pca(args: argparse.Namespace) -> dict:
         result.to_csv(output / f"{name}.csv", index=False)
         files[name] = {"path": str((output / f"{name}.csv").resolve()), "rows": len(ids),
             "fraud_rows": int(y[ids].sum())}
+    score_frames = []
+    # Store per-row held-out scores so the three preprocessing choices can be
+    # inspected directly, not only through their aggregate metrics.
+    for split_name, ids, label_values, score_key in (("validation", val_ids, y[val_ids], "validation_scores"),
+                                                      ("testing", test_ids, y[test_ids], "test_scores")):
+        score_frame = pd.DataFrame({"split": split_name, "row_index": ids,
+                                    "Class": label_values.astype(int)})
+        for name in representations:
+            result = knn_results[name]
+            scores = result[score_key]
+            threshold = result["threshold_selection"]["threshold"]
+            score_frame[f"{name}_score"] = scores
+            score_frame[f"{name}_prediction"] = (scores >= threshold).astype(int)
+        score_frames.append(score_frame)
+    score_csv = output / "knn_preprocessing_scores.csv"
+    pd.concat(score_frames[-2:], ignore_index=True).to_csv(score_csv, index=False)
+    for result in knn_results.values():
+        result.pop("validation_scores", None)
+        result.pop("test_scores", None)
     report = {"workflow": "chronological train-only PCA preprocessing",
         "source": str(args.raw_source.resolve()), "feature_names": names,
         "split_fractions_requested": {"training": args.train_fraction,
@@ -220,6 +301,14 @@ def fit_dataset_pca(args: argparse.Namespace) -> dict:
         "explained_variance": pca.explained_variance_.tolist(),
         "explained_variance_ratio": pca.explained_variance_ratio_.tolist(),
         "cumulative_explained_variance_ratio": float(pca.explained_variance_ratio_.sum()),
+        "knn_performance_comparison": {"method": "same chronological split, sampled reference groups, K, distance, weights, and validation-selected F1 threshold for each feature representation",
+            "settings": {"k": args.k, "group_size": group_size, "rounds": args.rounds,
+                "distance": args.mode_distance, "minkowski_p": distance_p,
+                "weights": args.weights, "seed": args.seed,
+                "pca_input_scaling": args.scale,
+                "threshold_selection": "maximum validation F1; ties choose higher threshold"},
+            "representations": knn_results,
+            "score_csv": str(score_csv.resolve())},
         "neighbor_geometry_example": {"validation_row": int(val_ids[0]),
             "reference_training_rows": reference_count, "k": geometry_k,
             "tie_rule": "distance, then training-reference order",
@@ -267,6 +356,18 @@ def main() -> None:
     else:
         args.validation_fraction = args.pca_validation_fraction
         result = fit_dataset_pca(args)
+    if args.mode == "pca":
+        comparison = result.get("knn_performance_comparison", {})
+        print("KNN preprocessing performance (thresholds selected on validation data):")
+        for name, values in comparison.get("representations", {}).items():
+            validation = values["validation_metrics"]
+            test = values["test_metrics"]
+            print(f"  {name}: validation AP={validation['average_precision']:.6f}; "
+                  f"test AP={test['average_precision']:.6f}; ROC-AUC={test['roc_auc']:.6f}; "
+                  f"F1={test['f1']:.6f}; TP/FP/TN/FN="
+                  f"{test['TP']}/{test['FP']}/{test['TN']}/{test['FN']}; "
+                  f"scoring seconds={values['scoring_seconds']:.2f}")
+        print(f"Per-row validation/test scores: {comparison.get('score_csv')}")
     print(json.dumps(result, indent=2))
 
 

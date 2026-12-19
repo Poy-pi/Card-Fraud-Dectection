@@ -11,7 +11,7 @@ flowchart TD
     A[training.csv, test.csv, -n, -d, -t] --> B[split training into fitting and validation]
     B --> C[bootstrap n rows from fitting rows]
     C --> D[write figures/random_forest/current.csv]
-    D --> E[invoke library Decision_tree.py with sqrt features]
+    D --> E[invoke fixed-depth library tree with sqrt features and --no-select-depth]
     E --> F[repeat to maximum candidate tree count]
     F --> G[select tree-count prefix by validation AP]
     G --> H[select threshold by validation F1]
@@ -21,7 +21,7 @@ flowchart TD
 
 ## Inputs and outputs
 
-Defaults: training/testing CSVs under `archive/`, `-n 1000`, `-d 3`, `-t 50`, tree candidates `10,25,50`, and validation fraction 0.15. Options also include seed and output/current paths. Outputs include selected base-tree artifacts, `random_forest.pkl`, validation-selection report, and `random_forest_scores.csv` under `figures/random_forest/`. The `current.csv` file is the sampled tree input in that directory. The forest report records software versions, validation and test metrics, timings, and model size.
+Defaults: training/testing CSVs under `archive/`, `-n 1000`, `-d 3`, `-t 50`, tree candidates `10,25,50`, and validation fraction 0.15. Options also include seed and output/current paths. Each bootstrap member is fit at fixed depth with its own validation selection disabled; forest-level validation selects the ensemble prefix and threshold. Outputs include selected base-tree artifacts, `random_forest.pkl`, validation-selection report, and `random_forest_scores.csv` under `figures/random_forest/`. The `current.csv` file is the sampled tree input in that directory. The forest report records software versions, validation and test metrics, timings, and model size.
 ## How to run and modify parameters
 
 **Run:** `python Decision_tree/Random_forest/Random_forest.py [--input CSV] [--test CSV] [--target NAME] [-n ROWS] [-d DEPTH] [-t TREES] [--tree-candidates LIST] [--validation-fraction F] [--seed N] [--current CSV] [--forest-dir DIR]`
