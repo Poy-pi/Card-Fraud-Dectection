@@ -1,0 +1,9 @@
+# Gradient Boosted Residual Trees
+
+`Gradient_boosted_tree.py` implements logistic gradient boosting. It starts with a depth-zero constant logit `log(prevalence / (1 - prevalence))`. At each stage it copies the fit portion of `training.csv` to `training_data_gradient.csv`, replaces the target with the negative binary-log-loss gradient `y - p`, and invokes the base tree script in regression mode with depth `-d`. It updates raw logits by `F += --rate * tree_prediction`, then uses the sigmoid to produce probabilities.
+
+The fit portion and validation portion both come only from `training.csv`; rows are split chronologically when `Time` is available, otherwise a seeded stratified split is used. Early stopping selects the best validation binary log-loss prefix and stops after `--patience` accepted stages without validation improvement. It also discards a candidate if training binary log loss fails to improve beyond numerical tolerance. `testing.csv` is used only for final metrics. The probability threshold is selected by validation F1.
+
+CLI: `--input` defaults to `archive/training.csv`; `--test` defaults to `archive/testing.csv`; `--target`, `-n` maximum trees (50), `-d` depth (2), `--rate` (0.1 in `(0,1]`), `--validation-fraction` (0.15), `--patience` (5), `--seed`, `--gradient-data`, and `--forest-dir`.
+
+Outputs are isolated in `figures/gradient_boosted_tree/`: `initial_leaf.json`, one folder per accepted tree, `gradient_boosted_forest.pkl`, `training_log_loss.json`, `gradient_boosted_forest_report.json`, and probability `test_scores.csv`. Temporary residual input is written to `figures/gradient_boosting/training_data_gradient.csv`. The report includes fit time, test-inference time, training/validation subset sizes, software versions, and serialized model size. These artifacts are separate from the Random Forest folder.

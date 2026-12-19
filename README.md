@@ -1,130 +1,69 @@
 # Credit Card Fraud Detection
 
-This project preprocesses credit-card transaction data and compares KNN,
-decision-tree, random-forest, and gradient-boosted-tree classifiers. The models
-use `archive/training.csv` and `archive/testing.csv`; feature columns are
-inferred from the CSV headers so the PCA dimension can change.
+This project studies the mathematics behind PCA, KNN, decision trees, Random Forest, and an optional logistic Gradient Boosted Tree extension. Each model is a separate executable script. By default, models train from `archive/training.csv` and evaluate on `archive/testing.csv`.
 
-## Setup and Make targets
+## Python programs
 
-Run `make setup` to create `.venv`, upgrade pip, and install the dependencies.
-If the virtual environment already exists, `make install` installs or checks
-the packages there: NumPy, pandas, SciPy, scikit-learn, and Matplotlib.
-
-| Command | What it does | Results |
+| Script | Purpose | Main outputs |
 | --- | --- | --- |
-| `make setup` | Creates `.venv`, upgrades pip, and installs dependencies. | `.venv/` |
-| `make install` | Installs dependencies into an existing `.venv`. | `.venv/` |
-| `make knn` | Runs KNN for the selected config lines; KNN makes its own comparison graph. | Configured KNN results CSV and PDF. |
-| `make standalone-tree` | Uses the experiment wrapper to train and evaluate selected standalone-tree configs. | Summary CSV and AP/F1 graph. |
-| `make random-forest` | Uses the wrapper to train and evaluate selected random-forest configs. | Summary CSV and AP/F1 graph. |
-| `make gradient-boosted-forest` | Uses the wrapper to train and evaluate selected boosted-forest configs. | Summary CSV and AP/F1 graph. |
-| `make clean` | Removes the `.venv` virtual environment. | — |
+| `src/PCA_numpy.py` | Manual toy-matrix PCA calculations compared with NumPy and scikit-learn | `figures/pca_numpy_walkthrough.json` |
+| `src/SVD.py` | SVD factors, orthogonality, reconstruction, and rank truncation on a toy matrix | `figures/svd_walkthrough.json` |
+| `KNN/KNN.py` | Scikit-learn pairwise distances and deterministic voting; validation selects K and threshold | model pickle, test scores, report |
+| `KNN/KNN_numpy.py` | NumPy distance/voting implementation with matched validation selection | model pickle, test scores, report |
+| `Decision_tree/Decision_tree.py` | Dynamic-width library classification/regression tree; reusable fit/export functions | tree pickle, node JSON, test predictions, report |
+| `Decision_tree/decision_tree_numpy.py` | One stump selected by midpoint weighted Gini gain | stump JSON and split table |
+| `Decision_tree/Random_forest/Random_forest.py` | Bootstrap samples, calls the base tree, selects a tree prefix on validation data | member trees, forest artifacts, report |
+| `Decision_tree/Gradient_boosted_forest/Gradient_boosted_tree.py` | Optional logistic boosting with residual trees and validation-loss stopping | separate boosted forest, loss history, test scores |
+| `src/model_utils.py` | Shared CSV validation, feature inference, NumPy calculations, validation selection, and metrics | in-memory helpers imported by model scripts; not a command-line runner |
+| `src/param_config.py` | Loads typed defaults from the root parameter file and applies them to script argument parsers | in-memory configuration helpers |
+| `src/implementation_comparisons.py` | Matched NumPy/library KNN comparison, NumPy/library stump comparison, and chronological train-only PCA with neighbor-geometry analysis | comparison JSON/CSV files and PCA splits under `figures/` |
+| `src/build_report.py` | Combines the Word report with available model and comparison JSON results into a PDF | `report.pdf` |
+| `src/graph_results.py` | Builds evaluation figures from model score streams and loss history | PDF figures and same-stem CSV data under `figures/` |
+| `run_project.py` | Interactive menu for standalone scripts, required mathematical scenarios, implementation comparisons, and E0–E6 experiment scenarios | Runs selected programs and writes generated artifacts under `figures/` |
 
-Wrapper summaries are saved under `Decision_tree/experiment_results/`; their
-PDF graphs are saved under `figures/`. KNN output paths are set independently
-in `config.mk`.
+## Parameter configuration
 
-## Configuring experiments
+Runnable scripts load their defaults from [`param.config`](param.config). The file documents each setting and its accepted choices beside the value. Command-line arguments override config values. Relative paths in the config are resolved from the repository root. The lowercase decision-tree alias uses the `[decision_tree]` section through its canonical runner.
 
-Edit [config.mk](config.mk). Each model has a `*_CONFIG_COUNT` setting and
-numbered `*_CONFIG_1`, `*_CONFIG_2`, etc. entries. The count selects how many
-config lines to run, starting from config 1. Each entry is a named,
-semicolon-separated list of `key=value` settings. Add more numbered entries
-and increase the count to run more configurations; the Make targets pass all
-entries through the selected count. Configuration names must be unique within
-a model.
+## Data and walkthroughs
 
-The Makefile passes each config line to the relevant script. You can also
-override a count or setting for one invocation, for example:
+The prepared inputs are `archive/training.csv` and `archive/testing.csv`. The source dataset is `archive/creditcard.csv`. The 70/30 chronological split and training-only scaling, SVD denoising, and PCA settings are documented in [`dataset.md`](dataset.md); the original preprocessing entry point was removed, while the prepared CSVs and transformation metadata remain available. The added `implementation_comparisons.py --mode pca` workflow is a separate train-only PCA experiment and writes transformed chronological splits under `figures/`.
 
-```bash
-make random-forest RANDOM_FOREST_CONFIG_COUNT=2
-```
-
-### KNN config lines
-
-KNN runs directly rather than through the experiment wrapper. It runs its own
-plot maker across the selected KNN configs, distances, and neighbour counts.
-
-```make
-KNN_CONFIG_COUNT ?= 2
-KNN_CONFIG_1 ?= name=knn_default;neighbours=1,3,5,11,21;groups=8;steps=10;max_training_rows=25000;random_seed=42;query_batch_size=256
-KNN_CONFIG_2 ?= name=knn_small;neighbours=1,3,5,11,21;groups=8;steps=10;max_training_rows=10000;random_seed=42;query_batch_size=256
-```
-
-KNN line keys:
-
-| Key | Meaning |
-| --- | --- |
-| `name` | Label used in the graph and results table. |
-| `neighbours` | Comma-separated neighbour counts. |
-| `groups` | Number of K-means clusters. |
-| `steps` | Maximum K-means iterations. |
-| `max_training_rows` | Maximum training rows used by KNN. |
-| `random_seed` | Sampling and K-means seed; use `unseeded` for no fixed seed. |
-| `query_batch_size` | Test rows processed per distance batch. |
-
-KNN outputs default to `KNN/results.csv` and `figures/knn.pdf`; set
-`KNN_RESULTS_PATH` or `KNN_FIGURE_PATH` to change them.
-
-### Standalone decision-tree config lines
-
-```make
-STANDALONE_TREE_CONFIG_COUNT ?= 3
-STANDALONE_TREE_CONFIG_1 ?= name=tree_2000;rows=2000;random_state=42
-STANDALONE_TREE_CONFIG_2 ?= name=tree_10000;rows=10000;random_state=42
-STANDALONE_TREE_CONFIG_3 ?= name=tree_25000;rows=25000;random_state=42
-```
-
-`rows` is the number of distinct training rows sampled for a tree. It must be
-at least 2 and no greater than the available training rows. `random_state` may
-be set to `unseeded`.
-
-### Random-forest config lines
-
-```make
-RANDOM_FOREST_CONFIG_COUNT ?= 3
-RANDOM_FOREST_CONFIG_1 ?= name=rf_5x5000;n=5;m=5000;random_state=42
-RANDOM_FOREST_CONFIG_2 ?= name=rf_10x10000;n=10;m=10000;random_state=42
-RANDOM_FOREST_CONFIG_3 ?= name=rf_25x10000;n=25;m=10000;random_state=42
-```
-
-`n` is the tree count. `m` is the number of bootstrap row draws per tree and
-uses replacement. `random_state` can be `unseeded`.
-
-### Gradient-boosted-forest config lines
-
-```make
-GRADIENT_BOOSTED_FOREST_CONFIG_COUNT ?= 3
-GRADIENT_BOOSTED_FOREST_CONFIG_1 ?= name=gb_5x5000_lr0.1_d2;n=5;m=5000;random_state=42;learning_rate=0.1;max_depth=2
-GRADIENT_BOOSTED_FOREST_CONFIG_2 ?= name=gb_10x10000_lr0.1_d3;n=10;m=10000;random_state=42;learning_rate=0.1;max_depth=3
-GRADIENT_BOOSTED_FOREST_CONFIG_3 ?= name=gb_25x10000_lr0.05_d3;n=25;m=10000;random_state=42;learning_rate=0.05;max_depth=3
-```
-
-`n` is the number of boosting stages. `m` is the number of rows sampled
-without replacement at each stage and cannot exceed the training row count.
-`learning_rate` scales each stage update; `max_depth` limits each regression
-tree. `random_state` can be `unseeded`.
-
-Shared paths and output names can be changed with `EXPERIMENT_TRAINING_CSV`,
-`EXPERIMENT_TESTING_CSV`, `EXPERIMENT_RESULTS_DIR`, `EXPERIMENT_FIGURES_DIR`,
-`STANDALONE_TREE_GRAPH_NAME`,
-`RANDOM_FOREST_GRAPH_NAME`, and `GRADIENT_BOOSTED_FOREST_GRAPH_NAME`.
-
-## Testing saved models
-
-The standalone tree and forest trainers normally write their saved node tables.
-To test existing saved models directly:
+Launch the project menu from the repository root:
 
 ```bash
-.venv/bin/python Decision_tree/decision_tree_test.py
-.venv/bin/python Decision_tree/forest_test.py archive/testing.csv
+.venv/bin/python run_project.py
 ```
 
-## Further documentation
+The menu can run any standalone program, the exact-system/PCA, synthetic fraud, and bootstrap walkthrough scenarios, or one recommended experiment scenario at a time. The E1/E3/E4 scenarios reconstruct raw-feature splits using `source_row`; E2/E5/E6 use the prepared PCA splits. E6 is the optional boosting extension. For script-specific options, choose a script and enter additional CLI arguments, or run it directly with `--help`.
 
-- [Preprocessing](src/preprocessing.md)
-- [KNN experiment](KNN/knn.md)
-- [Decision-tree experiment](Decision_tree/decision_tree.md)
-- [Forest and wrapper schematics](Decision_tree/forest_schematics.md)
+## Make targets
+
+The Makefile provides individual module targets, a combined required-modules target, and a report target:
+
+```bash
+make required
+make all
+make knn-pca-ablation
+make implementation-comparisons
+make report
+make graphs
+```
+
+`make required` runs the PCA walkthrough, the E1/E2 raw-feature versus prepared-PCA KNN ablation with both KNN implementations, the library Decision Tree, the NumPy stump on the five-point example, Random Forest, and all implementation comparisons. `make knn-pca-ablation` runs just the E1 raw-feature and E2 PCA-feature scenarios. The data PCA comparison uses 10, 20, and 29 components, with 29 as the full-dimension control. `make all` also runs the SVD walkthrough. Individual targets are `pca`, `svd`, `knn`, `knn-pca-ablation`, `decision-tree`, `numpy-stump`, `random-forest`, `gradient-boosted-tree` (optional), `implementation-comparisons`, and `graphs`.
+
+`make report` depends on `required`, so it refreshes the required model and comparison artifacts, including the E1/E2 KNN ablation, before building the report. It converts `report.docx` with LibreOffice so the original page layout, spacing, equations, images, and tables remain intact, then appends model metrics and available implementation-comparison and E1/E2 ablation summaries. LibreOffice must be available on PATH or installed as the Flatpak app configured in `[report]` in `param.config`. The PDF is written to the repository root as `report.pdf`; `report.docx` is read only. `make graphs` runs the required modules and optional boosted-tree extension first, then renders graph PDFs and plot-data CSVs under `figures/` from their score files. `make clean` removes generated model, comparison, graph, and report outputs while preserving the source documents and datasets.
+
+## Model options
+
+Run a script with `--help` for its full CLI. Defaults come from `param.config`; explicit CLI values override them. KNN accepts `-k` neighbor count, `-g` rows per randomly sampled reference group, `-r` group runs, and `--mode euclidean|manhattan|minkowski`. Uniform voting treats neighbors equally. Distance voting uses `wᵢ=1/(dᵢ+ε)`, so nearer neighbors contribute more to the weighted fraud fraction.
+
+The base Decision Tree accepts `--depth` (default 3). The project run compares candidate depths by validation average precision, chooses a cutoff by validation F1, and refits the selected depth on all training rows. The NumPy tree is a single root stump at depth 0 with terminal leaves at depth 1.
+
+Random Forest accepts `-n` bootstrap rows per tree and `-d` maximum depth; it selects a tree-count prefix by validation AP and threshold by validation F1. Logistic Gradient Boosted Trees accept `-n` maximum stages, `-d` depth, and `--rate`; they initialize a log-odds leaf, fit trees to `y-p`, update logits, and select stages using validation binary log loss. The two ensembles store their trees in separate directories.
+
+## Dataset and figures
+
+See [`dataset.md`](dataset.md) for source, schema, labels, checked counts, split, transformation details, and limitations. Model scripts infer feature width from the CSV and exclude `Class`, `Time`, and `source_row` from feature coordinates.
+
+Generated graphs are saved as `figures/*.pdf` with same-stem plotting CSVs. They include precision-recall curves, ranking metrics, descriptive test threshold sensitivity, and the optional boosting train/validation loss curve. Test threshold plots are descriptive and do not choose a model threshold.
