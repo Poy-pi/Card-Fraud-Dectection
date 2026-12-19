@@ -43,6 +43,6 @@ make graphs
 
 ## Configuration and data
 
-Script defaults and output paths are documented in [`param.config`](param.config); command-line options override defaults. Project data and preprocessing details are in [`dataset.md`](dataset.md). Generated model, comparison, scenario, and graph artifacts go under `figures/`.
+Script defaults and output paths are documented in [`param.config`](param.config); command-line options override defaults. The `[run_project]` section controls wrapper paths and scenario K values, `[implementation_comparisons]` controls paired comparisons and their output root, and `[make]` controls the Makefile PCA component grid and stump fixture path. Project data and preprocessing details are in [`dataset.md`](dataset.md). Generated model, comparison, scenario, and graph artifacts go under `figures/`.
 
 For options specific to a script, run it with `--help`. The wrapper and experiment scenarios are described in [`run_project.md`](run_project.md).

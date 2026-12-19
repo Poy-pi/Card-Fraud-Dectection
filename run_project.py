@@ -326,7 +326,7 @@ def experiment_scenario(name: str) -> None:
                              ("--k-grid", K_GRID))
             elif name == "E3":
                 launch("Decision_tree/Decision_tree.py", ["--input", str(raw_train), "--test", str(raw_test),
-                    "--select-depth", "--output-dir", str(SCENARIO_DIR / "E3_decision_tree")])
+                    "--output-dir", str(SCENARIO_DIR / "E3_decision_tree")])
             else:
                 launch("Decision_tree/Random_forest/Random_forest.py", ["--input", str(raw_train), "--test", str(raw_test),
                     "--current", str(SCENARIO_DIR / "E4_current.csv"), "--forest-dir", str(SCENARIO_DIR / "E4_random_forest")])
@@ -343,7 +343,7 @@ def experiment_scenario(name: str) -> None:
             return
         if name == "E5":
             launch("Decision_tree/Decision_tree.py", ["--input", str(TRAIN), "--test", str(TEST),
-                "--select-depth", "--output-dir", str(SCENARIO_DIR / "E5_pca_decision_tree")])
+                "--output-dir", str(SCENARIO_DIR / "E5_pca_decision_tree")])
             launch("Decision_tree/Random_forest/Random_forest.py", ["--input", str(TRAIN), "--test", str(TEST),
                 "--current", str(SCENARIO_DIR / "E5_current.csv"), "--forest-dir", str(SCENARIO_DIR / "E5_pca_random_forest")])
             return

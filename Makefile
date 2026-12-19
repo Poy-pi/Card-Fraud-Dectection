@@ -1,8 +1,9 @@
 VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(PYTHON) -m pip
-TRAIN := archive/training.csv
-TEST := archive/testing.csv
+PCA_COMPONENTS := $(shell awk -F= 'BEGIN { in_section=0 } /^\[make\]$$/ { in_section=1; next } /^\[/ { in_section=0 } in_section && /^pca_component_grid[[:space:]]*=/ { gsub(/[[:space:]]/, "", $$2); gsub(/,/, " ", $$2); print $$2 }' param.config)
+STUMP_INPUT := $(shell awk -F= 'BEGIN { in_section=0 } /^\[make\]$$/ { in_section=1; next } /^\[/ { in_section=0 } in_section && /^stump_input[[:space:]]*=/ { sub(/^[[:space:]]*/, "", $$2); print $$2 }' param.config)
+COMPARISON_DIR := $(shell awk -F= 'BEGIN { in_section=0 } /^\[implementation_comparisons\]$$/ { in_section=1; next } /^\[/ { in_section=0 } in_section && /^output_dir[[:space:]]*=/ { sub(/^[[:space:]]*/, "", $$2); print $$2 }' param.config)
 
 .PHONY: setup install all required pca svd knn knn-pca-ablation decision-tree numpy-stump random-forest \
 	gradient-boosted-tree implementation-comparisons graphs report clean
@@ -26,33 +27,33 @@ svd:
 	$(PYTHON) src/SVD.py
 
 knn:
-	$(PYTHON) KNN/KNN.py --input $(TRAIN) --test $(TEST) --k-grid 1,3,5,11,21
-	$(PYTHON) KNN/KNN_numpy.py --input $(TRAIN) --test $(TEST) --k-grid 1,3,5,11,21
+	$(PYTHON) KNN/KNN.py
+	$(PYTHON) KNN/KNN_numpy.py
 
 knn-pca-ablation:
 	$(PYTHON) run_project.py --scenario E1
 	$(PYTHON) run_project.py --scenario E2
 
 decision-tree:
-	$(PYTHON) Decision_tree/Decision_tree.py --input $(TRAIN) --test $(TEST) --select-depth
+	$(PYTHON) Decision_tree/Decision_tree.py
 
 numpy-stump:
-	mkdir -p figures/comparisons
-	printf 'x1,x2,Class\n0,0,0\n1,0,0\n0,1,0\n3,3,1\n4,3,1\n' > figures/comparisons/five_point_stump.csv
-	$(PYTHON) Decision_tree/decision_tree_numpy.py --input figures/comparisons/five_point_stump.csv
+	mkdir -p $(dir $(STUMP_INPUT))
+	printf 'x1,x2,Class\n0,0,0\n1,0,0\n0,1,0\n3,3,1\n4,3,1\n' > $(STUMP_INPUT)
+	$(PYTHON) Decision_tree/decision_tree_numpy.py --input $(STUMP_INPUT)
 
 random-forest:
-	$(PYTHON) Decision_tree/Random_forest/Random_forest.py --input $(TRAIN) --test $(TEST)
+	$(PYTHON) Decision_tree/Random_forest/Random_forest.py
 
 gradient-boosted-tree:
-	$(PYTHON) Decision_tree/Gradient_boosted_forest/Gradient_boosted_tree.py --input $(TRAIN) --test $(TEST)
+	$(PYTHON) Decision_tree/Gradient_boosted_forest/Gradient_boosted_tree.py
 
 implementation-comparisons:
-	$(PYTHON) src/implementation_comparisons.py --mode knn --output-dir figures/comparisons/knn
-	$(PYTHON) src/implementation_comparisons.py --mode stump --output-dir figures/comparisons/stump
-	$(PYTHON) src/implementation_comparisons.py --mode pca --components 10 --output-dir figures/comparisons/pca_10
-	$(PYTHON) src/implementation_comparisons.py --mode pca --components 20 --output-dir figures/comparisons/pca_20
-	$(PYTHON) src/implementation_comparisons.py --mode pca --components 29 --output-dir figures/comparisons/pca_29
+	$(PYTHON) src/implementation_comparisons.py --mode knn --output-dir $(COMPARISON_DIR)/knn
+	$(PYTHON) src/implementation_comparisons.py --mode stump --output-dir $(COMPARISON_DIR)/stump
+	@for component in $(PCA_COMPONENTS); do \
+		$(PYTHON) src/implementation_comparisons.py --mode pca --components $$component --output-dir $(COMPARISON_DIR)/pca_$$component || exit $$?; \
+	done
 
 # Render graph PDFs and their source-data CSVs under figures/.
 graphs: required gradient-boosted-tree
